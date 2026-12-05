@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="" xml:lang="">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Deteccion de anomalias en segmentos de senales de radio</title>
+  <style>
+    /* Default styles provided by pandoc.
+    ** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+    */
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="/home/jesusmedina/Documents/Universidad Palermo/Semestre2/Machine Learning/TP_Final_Radio_Anomaly/docs/paper.css" />
+</head>
+<body>
+<header id="title-block-header">
+<h1 class="title">Deteccion de anomalias en segmentos de senales de
+radio</h1>
+</header>
+<h1
+id="detección-de-anomalías-en-segmentos-de-señales-de-radio-mediante-modelos-de-clasificación-supervisada">Detección
+de anomalías en segmentos de señales de radio mediante modelos de
+clasificación supervisada</h1>
+<p>Jesús Medina<br />
+Universidad de Palermo<br />
+Machine Learning (2026)</p>
+<h2 id="resumen">Resumen</h2>
+<p>Este trabajo estudia la detección de anomalías en segmentos de
+señales de radio a partir de features estadísticas ya extraídas del
+segmento. El problema es relevante porque, en escenarios de monitoreo,
+la mayoría de los segmentos es normal y los eventos anómalos son
+minoritarios pero importantes. Se utiliza el dataset público
+<code>DSRH 2026 Selection Challenge Data</code>, con 1698 segmentos
+etiquetados y 425 segmentos sin etiqueta para predicción final. La
+evaluación se diseña para un escenario desbalanceado, por lo que la
+métrica principal es F1 sobre la clase anómala, complementada con
+precision, recall, PR-AUC y ROC-AUC. Se comparan un baseline trivial,
+una regresión logística balanceada, un Random Forest balanceado y un
+HistGradientBoosting. El mejor resultado en holdout lo obtiene Random
+Forest con <strong>F1 = 0.9277</strong>, <strong>precision =
+0.9747</strong> y <strong>recall = 0.8851</strong>. La validación
+cruzada confirma resultados altos y estables, con F1 promedio cercano a
+0.90. El análisis muestra que las features más importantes están
+asociadas a conteos de picos y variaciones derivadas de la señal. Como
+limitación, el dataset ya provee features agregadas y no la señal cruda
+completa, por lo que el trabajo se centra en clasificación supervisada
+sobre atributos precomputados y no en extracción directa de
+representación desde la forma de onda.</p>
+<h2 id="introducción">1. Introducción</h2>
+<p>La detección de anomalías busca identificar observaciones
+infrecuentes o inesperadas que pueden representar fallas, eventos raros
+o comportamientos de interés. En señales de radio, perder un segmento
+anómalo puede significar descartar información valiosa o no priorizar a
+tiempo una revisión humana. El desafío práctico es que los datos suelen
+estar desbalanceados: si la mayoría de los casos es normal, un
+clasificador ingenuo puede lograr alta accuracy sin detectar casi
+ninguna anomalía.</p>
+<p>En este contexto, el objetivo del trabajo es construir un detector de
+anomalías sobre segmentos de radio y responder la siguiente pregunta:
+<strong>¿se puede detectar de forma confiable cuándo un segmento de
+señal de radio es anómalo, usando variables estadísticas del segmento, y
+superar un baseline simple sin perder demasiados casos
+raros?</strong></p>
+<h2 id="dataset">2. Dataset</h2>
+<p>Se utilizó el dataset público
+<code>DSRH 2026 Selection Challenge Data</code> disponible en Kaggle.
+Cada fila representa un segmento de señal capturado en un canal de
+radio. El conjunto de entrenamiento contiene <strong>1698</strong> filas
+y el conjunto de prueba <strong>425</strong>. La variable objetivo es
+<code>anomaly</code>, donde <code>1</code> indica segmento anómalo y
+<code>0</code> segmento normal.</p>
+<p>El dataset incluye nueve canales distintos y un conjunto de features
+estadísticas: media, varianza, desvío estándar, curtosis, sesgo,
+cantidad de picos, cantidad de picos sobre versiones suavizadas o
+diferenciadas, variables derivadas de gaps y relaciones entre varianza,
+duración y longitud. La clase positiva representa
+<strong>20.44%</strong> del entrenamiento, por lo que el problema es
+claramente desbalanceado.</p>
+<figure>
+<img src="../figures/class_distribution.png"
+alt="Distribución de clases en el conjunto de entrenamiento" />
+<figcaption aria-hidden="true">Distribución de clases en el conjunto de
+entrenamiento</figcaption>
+</figure>
+<figure>
+<img src="../figures/anomaly_rate_by_channel.png"
+alt="Tasa de anomalías por canal" />
+<figcaption aria-hidden="true">Tasa de anomalías por canal</figcaption>
+</figure>
+<figure>
+<img src="../figures/top_correlations.png"
+alt="Principales correlaciones absolutas con anomaly" />
+<figcaption aria-hidden="true">Principales correlaciones absolutas con
+anomaly</figcaption>
+</figure>
+<h2 id="materiales-y-métodos">3. Materiales y métodos</h2>
+<h3 id="preprocesamiento">3.1 Preprocesamiento</h3>
+<p>Se eliminaron del modelado:</p>
+<ul>
+<li><code>anomaly</code>, por ser la variable objetivo.</li>
+<li><code>id</code>, por ser un identificador y no una feature
+válida.</li>
+</ul>
+<p>El campo <code>channel</code> se trató como variable categórica y se
+codificó mediante one-hot encoding. Las variables numéricas se imputaron
+con la mediana y se estandarizaron cuando el modelo lo requería. No se
+detectaron faltantes en <code>train.csv</code>, pero se mantuvo el
+pipeline de imputación para dejar el proceso robusto y reproducible.</p>
+<h3 id="modelos-evaluados">3.2 Modelos evaluados</h3>
+<p>Se compararon cuatro configuraciones:</p>
+<ol type="1">
+<li><strong>DummyClassifier</strong> con estrategia
+<code>most_frequent</code></li>
+<li><strong>LogisticRegression</strong> con
+<code>class_weight='balanced'</code></li>
+<li><strong>RandomForestClassifier</strong> con balanceo por submuestreo
+y <code>min_samples_leaf=2</code></li>
+<li><strong>HistGradientBoostingClassifier</strong></li>
+</ol>
+<h3 id="protocolo-de-evaluación">3.3 Protocolo de evaluación</h3>
+<p>Se utilizó un split holdout estratificado de 75/25 para comparación
+inicial y una validación cruzada estratificada de 5 folds para comprobar
+estabilidad. En los modelos probabilísticos se ajustó el umbral de
+decisión buscando maximizar F1 sobre el conjunto de validación.</p>
+<p>Las métricas reportadas fueron:</p>
+<ul>
+<li><strong>F1-score</strong> sobre la clase anómala (principal)</li>
+<li>precision</li>
+<li>recall</li>
+<li>accuracy</li>
+<li>PR-AUC</li>
+<li>ROC-AUC</li>
+</ul>
+<p>La accuracy se reporta solo como contexto, no como criterio
+principal, porque en un dataset desbalanceado puede resultar
+engañosa.</p>
+<h2 id="resultados">4. Resultados</h2>
+<h3 id="resultados-holdout">4.1 Resultados holdout</h3>
+<table>
+<colgroup>
+<col style="width: 9%" />
+<col style="width: 12%" />
+<col style="width: 12%" />
+<col style="width: 12%" />
+<col style="width: 12%" />
+<col style="width: 12%" />
+<col style="width: 12%" />
+<col style="width: 12%" />
+</colgroup>
+<thead>
+<tr>
+<th>Modelo</th>
+<th style="text-align: right;">Threshold</th>
+<th style="text-align: right;">F1</th>
+<th style="text-align: right;">Precision</th>
+<th style="text-align: right;">Recall</th>
+<th style="text-align: right;">Accuracy</th>
+<th style="text-align: right;">PR-AUC</th>
+<th style="text-align: right;">ROC-AUC</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Random Forest balanceado</td>
+<td style="text-align: right;">0.49</td>
+<td style="text-align: right;"><strong>0.9277</strong></td>
+<td style="text-align: right;"><strong>0.9747</strong></td>
+<td style="text-align: right;">0.8851</td>
+<td style="text-align: right;"><strong>0.9718</strong></td>
+<td style="text-align: right;">0.9709</td>
+<td style="text-align: right;">0.9886</td>
+</tr>
+<tr>
+<td>HistGradientBoosting</td>
+<td style="text-align: right;">0.47</td>
+<td style="text-align: right;">0.9167</td>
+<td style="text-align: right;">0.9506</td>
+<td style="text-align: right;">0.8851</td>
+<td style="text-align: right;">0.9671</td>
+<td style="text-align: right;">0.9705</td>
+<td style="text-align: right;"><strong>0.9906</strong></td>
+</tr>
+<tr>
+<td>Logistic Regression balanceada</td>
+<td style="text-align: right;">0.53</td>
+<td style="text-align: right;">0.8786</td>
+<td style="text-align: right;">0.8837</td>
+<td style="text-align: right;">0.8736</td>
+<td style="text-align: right;">0.9506</td>
+<td style="text-align: right;">0.9224</td>
+<td style="text-align: right;">0.9502</td>
+</tr>
+<tr>
+<td>Dummy most frequent</td>
+<td style="text-align: right;">0.05</td>
+<td style="text-align: right;">0.0000</td>
+<td style="text-align: right;">0.0000</td>
+<td style="text-align: right;">0.0000</td>
+<td style="text-align: right;">0.7953</td>
+<td style="text-align: right;">0.2047</td>
+<td style="text-align: right;">0.5000</td>
+</tr>
+</tbody>
+</table>
+<p>El baseline trivial confirma el problema del desbalance: obtiene casi
+80% de accuracy pero no detecta ninguna anomalía. Los modelos
+supervisados superan claramente ese baseline, y Random Forest logra el
+mejor equilibrio global.</p>
+<h3 id="validación-cruzada">4.2 Validación cruzada</h3>
+<table>
+<colgroup>
+<col style="width: 11%" />
+<col style="width: 14%" />
+<col style="width: 14%" />
+<col style="width: 14%" />
+<col style="width: 14%" />
+<col style="width: 14%" />
+<col style="width: 14%" />
+</colgroup>
+<thead>
+<tr>
+<th>Modelo</th>
+<th style="text-align: right;">F1 medio</th>
+<th style="text-align: right;">F1 std</th>
+<th style="text-align: right;">Precision media</th>
+<th style="text-align: right;">Recall medio</th>
+<th style="text-align: right;">PR-AUC media</th>
+<th style="text-align: right;">ROC-AUC media</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Random Forest balanceado</td>
+<td style="text-align: right;"><strong>0.8930</strong></td>
+<td style="text-align: right;">0.0146</td>
+<td style="text-align: right;"><strong>0.9505</strong></td>
+<td style="text-align: right;">0.8443</td>
+<td style="text-align: right;"><strong>0.9624</strong></td>
+<td style="text-align: right;"><strong>0.9871</strong></td>
+</tr>
+<tr>
+<td>HistGradientBoosting</td>
+<td style="text-align: right;">0.8839</td>
+<td style="text-align: right;">0.0143</td>
+<td style="text-align: right;">0.9275</td>
+<td style="text-align: right;">0.8472</td>
+<td style="text-align: right;">0.9585</td>
+<td style="text-align: right;">0.9838</td>
+</tr>
+<tr>
+<td>Logistic Regression balanceada</td>
+<td style="text-align: right;">0.8321</td>
+<td style="text-align: right;">0.0182</td>
+<td style="text-align: right;">0.7964</td>
+<td style="text-align: right;"><strong>0.8791</strong></td>
+<td style="text-align: right;">0.9224</td>
+<td style="text-align: right;">0.9600</td>
+</tr>
+</tbody>
+</table>
+<p>La validación cruzada muestra que los resultados no dependen de un
+único split favorable. Random Forest ofrece el mejor F1 promedio,
+mientras que Logistic Regression conserva el recall más alto, aunque con
+menor precision.</p>
+<h3 id="interpretación">4.3 Interpretación</h3>
+<p>Las features más importantes del Random Forest fueron:</p>
+<ol type="1">
+<li><code>n_peaks</code></li>
+<li><code>diff2_peaks</code></li>
+<li><code>smooth10_n_peaks</code></li>
+<li><code>diff_peaks</code></li>
+<li><code>len</code></li>
+<li><code>kurtosis</code></li>
+</ol>
+<p>Esto sugiere que la estructura de picos y las variaciones locales de
+la señal son claves para distinguir anomalías. Aunque el campo
+<code>channel</code> presenta tasas de anomalía distintas según el
+canal, el rendimiento se mantuvo alto incluso sin usarlo, lo que indica
+que el modelo aprende patrones más allá de esa variable.</p>
+<h2 id="discusión">5. Discusión</h2>
+<p>Los resultados apoyan la hipótesis inicial: modelos basados en
+árboles y un ajuste de umbral razonable superan ampliamente a un
+baseline trivial en un problema desbalanceado. Además, el uso de F1 como
+métrica principal fue correcto, ya que accuracy por sí sola habría
+ocultado el fracaso del baseline.</p>
+<p>Desde una perspectiva operativa, el sistema puede funcionar como
+filtro inicial para revisión humana. No reemplaza un experto ni afirma
+detectar todas las anomalías posibles, pero sí reduce el espacio de
+búsqueda y prioriza casos sospechosos.</p>
+<p>También hubo una decisión metodológica importante: excluir
+<code>id</code> del modelado. En una primera pasada, ese identificador
+aparecía con importancia artificialmente alta, lo que habría contaminado
+la interpretación. Este ajuste fue necesario para mantener validez
+experimental.</p>
+<h2 id="limitaciones">6. Limitaciones</h2>
+<p>El trabajo tiene varias limitaciones:</p>
+<ol type="1">
+<li>El dataset ya viene resumido en features estadísticas; no se trabajó
+con la señal cruda.</li>
+<li>No se realizaron búsquedas extensivas de hiperparámetros.</li>
+<li>El conjunto de prueba no tiene etiquetas públicas, por lo que la
+evaluación formal se apoyó en holdout y validación cruzada sobre
+entrenamiento.</li>
+<li>El problema se abordó como clasificación supervisada, no como
+anomaly detection puramente no supervisado.</li>
+</ol>
+<h2 id="conclusiones">7. Conclusiones</h2>
+<p>Se logró construir un detector de anomalías confiable sobre segmentos
+de señales de radio usando clasificación supervisada. El mejor modelo
+fue Random Forest balanceado, con F1 de 0.9277 en holdout y F1 promedio
+de 0.8930 en validación cruzada. El trabajo muestra que, aun con
+features estadísticas simples, es posible detectar una proporción alta
+de anomalías con muy pocos falsos positivos.</p>
+<p>Como trabajo futuro, sería valioso explorar:</p>
+<ul>
+<li>modelos no supervisados o semi-supervisados,</li>
+<li>ajuste sistemático de hiperparámetros,</li>
+<li>extracción de features sobre señal cruda,</li>
+<li>y análisis específico por canal o por familia de canales.</li>
+</ul>
+<h2 id="referencias">Referencias</h2>
+<ol type="1">
+<li>Kevin Obote. <em>DSRH 2026 Selection Challenge Data</em>. Kaggle. <a
+href="https://www.kaggle.com/datasets/kevinobot3/dsrh-2026-selection-challenge"
+class="uri">https://www.kaggle.com/datasets/kevinobot3/dsrh-2026-selection-challenge</a></li>
+<li>Pedregosa, F. et al. (2011). <em>Scikit-learn: Machine Learning in
+Python</em>. Journal of Machine Learning Research.</li>
+</ol>
+</body>
+</html>

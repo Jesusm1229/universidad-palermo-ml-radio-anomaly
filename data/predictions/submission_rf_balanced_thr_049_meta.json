@@ -1,0 +1,7 @@
+{
+  "model": "rf_balanced",
+  "threshold": 0.49,
+  "positive_predictions": 79,
+  "total_rows": 425,
+  "mean_score": 0.2084188872751927
+}

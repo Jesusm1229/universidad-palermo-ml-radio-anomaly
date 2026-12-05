@@ -1,0 +1,78 @@
+[
+  {
+    "feature": "n_peaks",
+    "importance": 0.240078
+  },
+  {
+    "feature": "diff2_peaks",
+    "importance": 0.104516
+  },
+  {
+    "feature": "smooth10_n_peaks",
+    "importance": 0.088349
+  },
+  {
+    "feature": "diff_peaks",
+    "importance": 0.073225
+  },
+  {
+    "feature": "len",
+    "importance": 0.066381
+  },
+  {
+    "feature": "kurtosis",
+    "importance": 0.05987
+  },
+  {
+    "feature": "std",
+    "importance": 0.040609
+  },
+  {
+    "feature": "gaps_squared",
+    "importance": 0.040376
+  },
+  {
+    "feature": "diff2_var",
+    "importance": 0.036201
+  },
+  {
+    "feature": "duration",
+    "importance": 0.034912
+  },
+  {
+    "feature": "sampling",
+    "importance": 0.030003
+  },
+  {
+    "feature": "len_weighted",
+    "importance": 0.029644
+  },
+  {
+    "feature": "skew",
+    "importance": 0.029596
+  },
+  {
+    "feature": "var",
+    "importance": 0.027361
+  },
+  {
+    "feature": "mean",
+    "importance": 0.026527
+  },
+  {
+    "feature": "var_div_duration",
+    "importance": 0.02299
+  },
+  {
+    "feature": "diff_var",
+    "importance": 0.021441
+  },
+  {
+    "feature": "var_div_len",
+    "importance": 0.020346
+  },
+  {
+    "feature": "smooth20_n_peaks",
+    "importance": 0.007576
+  }
+]

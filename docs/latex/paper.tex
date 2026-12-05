@@ -1,0 +1,267 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[spanish]{babel}
+\usepackage{lmodern}
+\usepackage{geometry}
+\geometry{margin=2.2cm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{amsmath}
+\usepackage{xurl}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.55em}
+\setlist[itemize]{leftmargin=*,itemsep=3pt,topsep=4pt,parsep=0pt}
+\setlist[enumerate]{leftmargin=*,itemsep=3pt,topsep=4pt,parsep=0pt}
+
+\hypersetup{colorlinks=true,linkcolor=black,citecolor=black,urlcolor=blue!45!black}
+\captionsetup{font=small,labelfont=bf,skip=6pt}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+
+\newcommand{\cid}[1]{\texttt{\detokenize{#1}}}
+
+\title{Detección de anomalías en segmentos de señales de radio\\
+mediante clasificación supervisada}
+\author{Jesús Medina\\
+\small Universidad de Palermo -- Machine Learning (2026)\\
+\small Prof.\ Ing.\ Marcelo Bozunovsky}
+\date{}
+
+\begin{document}
+\maketitle
+\thispagestyle{fancy}
+
+\begin{abstract}
+Se evalúa si se pueden marcar segmentos anómalos de radio a partir de features estadísticas ya calculadas sobre cada segmento.
+El dataset público DSRH~2026 Selection Challenge aporta 1698~segmentos etiquetados y 425~sin etiqueta; cerca del 20\% del entrenamiento son anomalías.
+Un clasificador de clase mayoritaria alcanza $\sim$80\% de accuracy y 0 de recall sobre anomalías, así que la métrica principal es F1 de la clase positiva, junto con precision, recall, PR-AUC y ROC-AUC.
+Se comparan un baseline trivial, regresión logística balanceada, Random Forest balanceado e HistGradientBoosting, con umbral ajustado sobre validación.
+En holdout, Random Forest obtiene F1~$=$~0,9277, precision~$=$~0,9747 y recall~$=$~0,8851; en validación cruzada de 5~folds el F1 medio es 0,8930.
+Las variables más útiles concentran conteos de picos y formas derivadas de la señal.
+El límite principal es que el dataset no entrega la forma de onda cruda, solo atributos agregados.
+\end{abstract}
+
+\section{Introducción}
+\label{sec:intro}
+En monitoreo de radio la mayor parte del tráfico es normal.
+Las anomalías son pocas, pero perderlas cuesta: se deja pasar un evento raro o se satura al operador con revisión manual.
+Si el criterio de éxito es accuracy, un modelo flojo puede ``ganar'' sin detectar casi nada.
+
+La pregunta de este TP es concreta:
+
+\begin{quote}
+\textit{¿Se puede detectar de forma confiable un segmento anómalo de radio usando variables estadísticas del segmento, superar un baseline simple y no perder demasiados casos raros?}
+\end{quote}
+
+La hipótesis de trabajo: árboles con pesos de clase y umbral elegido por F1 superan a un baseline trivial y a un lineal simple en ese escenario desbalanceado.
+
+La Sección~\ref{sec:datos} describe el dataset.
+La Sección~\ref{sec:metodos} fija preprocesamiento, modelos y protocolo.
+Las Secciones~\ref{sec:resultados}--\ref{sec:discusion} presentan resultados y lectura.
+Las Secciones~\ref{sec:limites}--\ref{sec:conclusiones} cierran.
+
+\section{Dataset}
+\label{sec:datos}
+Fuente: DSRH 2026 Selection Challenge Data \cite{dsrh2026}.
+Cada fila es un segmento de un canal de radio.
+Entrenamiento: 1698~filas; prueba: 425.
+Target: \cid{anomaly} ($1$~=~anómalo, $0$~=~normal).
+Hay nueve canales.
+Features: media, varianza, desvío, curtosis, sesgo, conteos de picos (incluye suavizados y diferencias), gaps y cocientes con duración/longitud.
+
+Distribución en train: 1351~normales y 347~anomalías (20,44\%).
+Sin faltantes.
+La tasa de anomalías cambia fuerte por canal (por ejemplo \cid{CADC0890}~$\sim$75\%, \cid{CADC0884}~$\sim$0\%), pero el modelado no depende solo de ese campo.
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/class_distribution.png}
+\caption{Distribución de clases en el conjunto de entrenamiento.}
+\label{fig:classdist}
+\end{figure}
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/anomaly_rate_by_channel.png}
+\caption{Tasa de anomalías por canal.}
+\label{fig:channel}
+\end{figure}
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/top_correlations.png}
+\caption{Principales correlaciones absolutas con \cid{anomaly}.}
+\label{fig:corr}
+\end{figure}
+
+\section{Materiales y métodos}
+\label{sec:metodos}
+
+\subsection{Preprocesamiento}
+Se excluyeron \cid{anomaly} (target) e \cid{id} (identificador).
+En una pasada temprana \cid{id} aparecía con importancia artificial; dejarlo habría sesgado la lectura del modelo.
+\cid{channel} se codificó con one-hot.
+Las numéricas se imputaron con mediana y se estandarizaron dentro del pipeline.
+El escalado se ajusta solo sobre train/folds para no filtrar información al holdout.
+
+\subsection{Modelos}
+Se compararon cuatro configuraciones con scikit-learn \cite{sklearn2011}:
+\begin{enumerate}
+  \item DummyClassifier (\cid{most\_frequent}).
+  \item LogisticRegression con \cid{class\_weight=balanced}.
+  \item RandomForestClassifier \cite{breiman2001}:
+        pesos \cid{balanced\_subsample}, 400~árboles,
+        \cid{min\_samples\_leaf=2}.
+  \item HistGradientBoostingClassifier:
+        \cid{max\_depth=6}, \cid{learning\_rate=0.05}.
+\end{enumerate}
+
+\subsection{Evaluación}
+Split estratificado 75/25 (\cid{random\_state=42}) para comparación holdout.
+Validación cruzada estratificada de 5~folds para estabilidad.
+En modelos con probabilidad se barre el umbral en $[0{,}05;\,0{,}95]$ y se elige el que maximiza F1 de la clase anómala en validación.
+
+Métricas: F1 (principal), precision, recall, accuracy (solo contexto), PR-AUC y ROC-AUC.
+Accuracy no decide el ranking porque el desbalance la infla \cite{saito2015}.
+
+\section{Resultados}
+\label{sec:resultados}
+
+\subsection{Holdout}
+La Tabla~\ref{tab:holdout} resume el holdout.
+Matriz de confusión del Random Forest (umbral~$0{,}49$): TN~$=$~336, FP~$=$~2, FN~$=$~10, TP~$=$~77 (Figura~\ref{fig:cm}).
+
+\begin{table}[!ht]
+\centering
+\caption{Resultados holdout (umbral elegido por F1 en validación).}
+\label{tab:holdout}
+\small
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Modelo & Thr. & F1 & Prec. & Rec. & Acc. & PR-AUC & ROC-AUC \\
+\midrule
+Random Forest bal. & 0,49 & 0,9277 & 0,9747 & 0,8851 & 0,9718 & 0,9709 & 0,9886 \\
+HistGradientBoosting & 0,47 & 0,9167 & 0,9506 & 0,8851 & 0,9671 & 0,9705 & 0,9906 \\
+Logística bal. & 0,53 & 0,8786 & 0,8837 & 0,8736 & 0,9506 & 0,9224 & 0,9502 \\
+Dummy mayoritaria & 0,05 & 0,0000 & 0,0000 & 0,0000 & 0,7953 & 0,2047 & 0,5000 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/confusion_matrix_rf.png}
+\caption{Matriz de confusión del Random Forest en holdout.}
+\label{fig:cm}
+\end{figure}
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/roc_curve_rf.png}
+\caption{Curva ROC del Random Forest en holdout.}
+\label{fig:roc}
+\end{figure}
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/pr_curve_rf.png}
+\caption{Curva Precision--Recall del Random Forest en holdout.}
+\label{fig:pr}
+\end{figure}
+
+\subsection{Validación cruzada}
+La Tabla~\ref{tab:cv} muestra que el ranking se mantiene fuera de un solo split.
+La logística trae más recall medio; Random Forest trae mejor F1 y precision.
+
+\begin{table}[!ht]
+\centering
+\caption{Validación cruzada estratificada (5 folds).}
+\label{tab:cv}
+\small
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Modelo & F1 med. & F1 std & Prec. & Rec. & PR-AUC & ROC-AUC \\
+\midrule
+Random Forest bal. & 0,8930 & 0,0146 & 0,9505 & 0,8443 & 0,9624 & 0,9871 \\
+HistGradientBoosting & 0,8839 & 0,0143 & 0,9275 & 0,8472 & 0,9585 & 0,9838 \\
+Logística bal. & 0,8321 & 0,0182 & 0,7964 & 0,8791 & 0,9224 & 0,9600 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Importancia de variables}
+Top del Random Forest (sin \cid{id} ni \cid{channel} en esa corrida de importancia): \cid{n\_peaks}, \cid{diff2\_peaks}, \cid{smooth10\_n\_peaks}, \cid{diff\_peaks}, \cid{len}, \cid{kurtosis} (Figura~\ref{fig:imp}).
+El patrón útil está en picos y forma local de la señal.
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/feature_importance_rf.png}
+\caption{Importancia de features del Random Forest.}
+\label{fig:imp}
+\end{figure}
+
+\section{Discusión}
+\label{sec:discusion}
+El baseline con $\sim$80\% de accuracy y recall~$0$ deja claro por qué F1 manda aquí.
+Random Forest, con umbral~$\sim$0,49, deja pocas falsas alarmas (2) y atrapa 77~de~87 anomalías del holdout.
+Eso encaja con un filtro de priorización: el operador revisa una cola corta de segmentos sospechosos.
+
+Sacar \cid{id} fue una decisión de validez, no cosmética.
+Si un identificador ``explica'' el target, el paper miente sobre qué aprendió el modelo.
+
+Una corrida auxiliar sin \cid{channel} mantuvo F1 alto en CV, así que el desempeño no es solo memorizar tasas por canal.
+
+\section{Limitaciones}
+\label{sec:limites}
+\begin{enumerate}
+  \item Solo hay features agregadas; no se modela la forma de onda cruda.
+  \item No hubo búsqueda amplia de hiperparámetros.
+  \item El \cid{test.csv} público no trae etiquetas; la evaluación formal es holdout~+~CV sobre train.
+  \item El enfoque es clasificación supervisada, no detección no supervisada pura.
+  \item $N$ de entrenamiento es moderado (1698); los folds se resumen con media/std, no con bootstrap.
+\end{enumerate}
+
+\section{Conclusiones}
+\label{sec:conclusiones}
+Sobre DSRH, con features estadísticas y métricas orientadas a desbalance, Random Forest balanceado es el mejor compromiso medido (F1 holdout 0,9277; F1 CV 0,8930).
+El valor práctico es priorizar revisión humana de segmentos raros sin depender de accuracy.
+
+Trabajo futuro razonable: Isolation Forest u otros no supervisados como contraste, tuneo sistemático, features sobre señal cruda si aparece el dataset, y análisis de errores por canal.
+
+\begin{thebibliography}{9}
+\bibitem{dsrh2026}
+Kevin Obote.
+\textit{DSRH 2026 Selection Challenge Data}.
+Kaggle.
+\url{https://www.kaggle.com/datasets/kevinobot3/dsrh-2026-selection-challenge}
+
+\bibitem{sklearn2011}
+F.~Pedregosa et~al.
+Scikit-learn: Machine Learning in Python.
+\textit{Journal of Machine Learning Research}, 12:2825--2830, 2011.
+
+\bibitem{breiman2001}
+L.~Breiman.
+Random Forests.
+\textit{Machine Learning}, 45(1):5--32, 2001.
+
+\bibitem{saito2015}
+T.~Saito and M.~Rehmsmeier.
+The Precision-Recall Plot Is More Informative than the ROC Plot When Evaluating Binary Classifiers on Imbalanced Datasets.
+\textit{PLOS ONE}, 10(3):e0118432, 2015.
+\end{thebibliography}
+
+\end{document}

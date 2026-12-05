@@ -1,0 +1,82 @@
+[
+  {
+    "model": "hgb",
+    "threshold": 0.5,
+    "f1": 0.9286,
+    "precision": 0.963,
+    "recall": 0.8966,
+    "accuracy": 0.9718,
+    "pr_auc": 0.9746,
+    "roc_auc": 0.9914,
+    "confusion_matrix": [
+      [
+        335,
+        3
+      ],
+      [
+        9,
+        78
+      ]
+    ]
+  },
+  {
+    "model": "rf_balanced",
+    "threshold": 0.46,
+    "f1": 0.9167,
+    "precision": 0.9506,
+    "recall": 0.8851,
+    "accuracy": 0.9671,
+    "pr_auc": 0.9683,
+    "roc_auc": 0.9875,
+    "confusion_matrix": [
+      [
+        334,
+        4
+      ],
+      [
+        10,
+        77
+      ]
+    ]
+  },
+  {
+    "model": "logreg_balanced",
+    "threshold": 0.53,
+    "f1": 0.8786,
+    "precision": 0.8837,
+    "recall": 0.8736,
+    "accuracy": 0.9506,
+    "pr_auc": 0.9217,
+    "roc_auc": 0.9498,
+    "confusion_matrix": [
+      [
+        328,
+        10
+      ],
+      [
+        11,
+        76
+      ]
+    ]
+  },
+  {
+    "model": "dummy_most_frequent",
+    "threshold": 0.05,
+    "f1": 0.0,
+    "precision": 0.0,
+    "recall": 0.0,
+    "accuracy": 0.7953,
+    "pr_auc": 0.2047,
+    "roc_auc": 0.5,
+    "confusion_matrix": [
+      [
+        338,
+        0
+      ],
+      [
+        87,
+        0
+      ]
+    ]
+  }
+]

@@ -1,0 +1,9 @@
+
+    body { font-family: DejaVu Sans, Arial, sans-serif; font-size: 11pt; line-height: 1.45; max-width: 900px; margin: 24px auto; color: #111; }
+    h1, h2, h3 { color: #111; }
+    table { border-collapse: collapse; width: 100%; margin: 12px 0 18px; font-size: 10pt; }
+    th, td { border: 1px solid #ccc; padding: 6px 8px; text-align: left; }
+    th { background: #f3f3f3; }
+    img { max-width: 100%; height: auto; display: block; margin: 12px auto 18px; }
+    code { font-family: DejaVu Sans Mono, monospace; }
+    

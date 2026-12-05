@@ -1,0 +1,62 @@
+[
+  {
+    "config": "with_channel",
+    "model": "logreg_balanced",
+    "f1_mean": 0.8317,
+    "f1_std": 0.0189,
+    "precision_mean": 0.7981,
+    "recall_mean": 0.8762,
+    "pr_auc_mean": 0.9223,
+    "roc_auc_mean": 0.9596
+  },
+  {
+    "config": "with_channel",
+    "model": "rf_balanced",
+    "f1_mean": 0.8917,
+    "f1_std": 0.0119,
+    "precision_mean": 0.9469,
+    "recall_mean": 0.8443,
+    "pr_auc_mean": 0.9627,
+    "roc_auc_mean": 0.9876
+  },
+  {
+    "config": "with_channel",
+    "model": "hgb",
+    "f1_mean": 0.8855,
+    "f1_std": 0.0205,
+    "precision_mean": 0.9389,
+    "recall_mean": 0.8414,
+    "pr_auc_mean": 0.9595,
+    "roc_auc_mean": 0.984
+  },
+  {
+    "config": "without_channel",
+    "model": "logreg_balanced",
+    "f1_mean": 0.83,
+    "f1_std": 0.0128,
+    "precision_mean": 0.8179,
+    "recall_mean": 0.8474,
+    "pr_auc_mean": 0.9089,
+    "roc_auc_mean": 0.9575
+  },
+  {
+    "config": "without_channel",
+    "model": "rf_balanced",
+    "f1_mean": 0.9,
+    "f1_std": 0.0185,
+    "precision_mean": 0.9476,
+    "recall_mean": 0.8587,
+    "pr_auc_mean": 0.9622,
+    "roc_auc_mean": 0.9869
+  },
+  {
+    "config": "without_channel",
+    "model": "hgb",
+    "f1_mean": 0.8895,
+    "f1_std": 0.0109,
+    "precision_mean": 0.937,
+    "recall_mean": 0.8501,
+    "pr_auc_mean": 0.9591,
+    "roc_auc_mean": 0.9838
+  }
+]

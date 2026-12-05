@@ -1,0 +1,38 @@
+[
+  {
+    "model": "rf_balanced",
+    "f1_mean": 0.893,
+    "f1_std": 0.0146,
+    "precision_mean": 0.9505,
+    "recall_mean": 0.8443,
+    "pr_auc_mean": 0.9624,
+    "roc_auc_mean": 0.9871
+  },
+  {
+    "model": "hgb",
+    "f1_mean": 0.8839,
+    "f1_std": 0.0143,
+    "precision_mean": 0.9275,
+    "recall_mean": 0.8472,
+    "pr_auc_mean": 0.9585,
+    "roc_auc_mean": 0.9838
+  },
+  {
+    "model": "logreg_balanced",
+    "f1_mean": 0.8321,
+    "f1_std": 0.0182,
+    "precision_mean": 0.7964,
+    "recall_mean": 0.8791,
+    "pr_auc_mean": 0.9224,
+    "roc_auc_mean": 0.96
+  },
+  {
+    "model": "isolation_forest_normals",
+    "f1_mean": 0.5079,
+    "f1_std": 0.0298,
+    "precision_mean": 0.4548,
+    "recall_mean": 0.6394,
+    "pr_auc_mean": 0.4422,
+    "roc_auc_mean": 0.7596
+  }
+]

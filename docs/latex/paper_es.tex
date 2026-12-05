@@ -1,0 +1,464 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[spanish]{babel}
+\usepackage{lmodern}
+\usepackage{geometry}
+\geometry{margin=2.2cm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{amsmath,amssymb}
+\usepackage{xurl}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.55em}
+\setlist[itemize]{leftmargin=*,itemsep=3pt,topsep=4pt,parsep=0pt}
+\setlist[enumerate]{leftmargin=*,itemsep=3pt,topsep=4pt,parsep=0pt}
+
+\hypersetup{colorlinks=true,linkcolor=black,citecolor=black,urlcolor=blue!45!black}
+\captionsetup{font=small,labelfont=bf,skip=6pt}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+
+\newcommand{\cid}[1]{\texttt{\detokenize{#1}}}
+
+\title{Detección supervisada de anomalías en segmentos de radio:\\
+métricas, umbrales y decisiones de diseño bajo desbalance}
+\author{Jesús Medina\\
+\small Universidad de Palermo -- Machine Learning (2026)\\
+\small Prof.\ Ing.\ Marcelo Bozunovsky}
+\date{}
+
+\begin{document}
+\maketitle
+\thispagestyle{fancy}
+
+\begin{abstract}
+Preguntamos si las features estadísticas de segmentos de radio alcanzan para marcar anomalías bajo desbalance, y escribimos el detector en el lenguaje de álgebra lineal del curso (vectores $x\in\mathbb{R}^{d}$, scores como productos internos $w^\top x$, normas e indicadores umbralados).
+El dataset público DSRH~2026 Selection Challenge tiene 1698~segmentos etiquetados y 425~sin etiqueta; cerca del 20\% del entrenamiento son anomalías.
+Un clasificador de clase mayoritaria ya obtiene $\sim$80\% de accuracy con recall~0 sobre anomalías, así que la métrica principal es F1 de la clase positiva; precision, recall, PR-AUC y ROC-AUC van de apoyo.
+Comparamos un baseline mayoritario, logística con pesos ($p=\sigma(w^\top x)$), Random Forest con pesos, HistGradientBoosting e Isolation Forest ajustado solo en segmentos normales (contraste no supervisado).
+Los umbrales se eligen en validación maximizando F1.
+En holdout el Random Forest llega a F1~$=$~0,9277, precision~$=$~0,9747 y recall~$=$~0,8851; en CV estratificada de 5~folds el F1 medio es 0,8930.
+Isolation Forest queda cerca de F1~$=$~0,47: con etiquetas informativas, la geometría supervisada gana al scoring de novedad en estas features.
+Las importancias se concentran en conteos de picos; las correlaciones de Pearson con la etiqueta son cosenos de columnas centradas.
+El límite principal: el dataset trae features agregadas, no la forma de onda cruda.
+\end{abstract}
+
+\section{Introducción}
+\label{sec:intro}
+El monitoreo de radio produce muchos segmentos ordinarios y una minoría rara.
+Perder una anomalía puede dejar pasar un evento de interés; saturar al operador con falsas alarmas gasta el mismo presupuesto de atención.
+Si el marcador es accuracy, la regla inútil ``siempre normal'' parece fuerte.
+
+La pregunta del TP es:
+
+\begin{quote}
+\textit{¿Se puede detectar de forma confiable un segmento anómalo de radio a partir de variables estadísticas del segmento, superar un baseline simple y no perder demasiados casos raros?}
+\end{quote}
+
+Otras dos formulaciones (mismo experimento) están en el Apéndice~\ref{app:q}.
+Elegimos la de arriba porque nombra lo que medimos: suficiencia de features, comparación con baseline y control de falsos negativos en la clase rara.
+
+Hipótesis: ensembles de árboles con pesos de clase y umbral por F1 superan al baseline mayoritario y a un modelo lineal en este problema tabular desbalanceado.
+
+La Sección~\ref{sec:process} documenta el proceso y por qué se congeló cada decisión.
+La Sección~\ref{sec:data} describe los datos.
+La Sección~\ref{sec:linalg} fija el lenguaje de álgebra lineal de features, scores y escalado (el eje matemático del TP).
+La Sección~\ref{sec:math} escribe métricas y regla de decisión en forma cerrada.
+La Sección~\ref{sec:methods} da el pipeline.
+Las Secciones~\ref{sec:results}--\ref{sec:discussion} reportan números y lectura.
+Las Secciones~\ref{sec:limits}--\ref{sec:conclusiones} cierran.
+
+\section{Proceso de construcción y decisiones congeladas}
+\label{sec:process}
+La consigna pedía segmentación, clasificación o predicción, entregada como artículo, con dataset público y al menos un concepto de clase justificado.
+El profesor eligió la opción de anomalías en radio de una lista corta.
+Mantuvimos ese alcance: clasificación binaria sobre features tabulares DSRH, no deep learning sobre waveforms que no tenemos.
+
+\subsection{Por qué este dataset}
+DSRH ya expone estadísticas por segmento.
+Encaja con un temario clásico (logística, bosques, desbalance) sin fingir una red sobre espectrogramas.
+$N{=}1698$ alcanza para folds estratificados y corre local.
+
+\subsection{Por qué F1 y no accuracy}
+Con tasa positiva $\pi=\mathbb{P}(y{=}1)\approx 0{,}204$, el predictor constante $\hat y\equiv 0$ tiene
+\[
+\mathrm{Acc}(\hat y\equiv 0)=1-\pi\approx 0{,}796
+\]
+y recall idénticamente nulo.
+Accuracy sola no certifica detección de anomalías.
+Optimizamos y rankeamos por
+\[
+\mathrm{F1}=\frac{2\,P\,R}{P+R},
+\]
+media armónica de precision y recall en la clase anómala.
+
+\subsection{Por qué también PR-AUC y ROC-AUC}
+ROC traza TPR contra FPR al mover el umbral.
+Con desbalance, muchos verdaderos negativos pueden mantener FPR bajo aunque la precision sea mala \cite{saito2015}.
+La curva precision--recall condiciona a predichos positivos, más cerca de una cola operativa.
+Reportamos ambas; F1 en un umbral elegido rankea el detector entregado.
+
+\subsection{Por qué excluir \cid{id}}
+Un identificador no es una medición física del segmento.
+En un ajuste temprano, \cid{id} apareció con importancia no trivial.
+Dejarlo permitiría memorizar identidad de fila: leakage respecto del claim científico.
+Lo sacamos de todos los modelos reportados.
+
+\subsection{Por qué conservar \cid{channel} y probar sin él}
+Las tasas por canal difieren.
+El one-hot de \cid{channel} es metadata legítima.
+También corrimos CV sin \cid{channel}; el F1 se mantuvo alto.
+
+\subsection{Por qué pesos de clase}
+Usamos pesos tipo frecuencia inversa $w_c \propto N/(C\,n_c)$ en logística y bosque.
+Sube la contribución de la clase rara sin sintetizar filas (sin SMOTE en el pipeline reportado).
+
+\subsection{Por qué buscar umbral}
+Con score $s(x)$, la etiqueta dura es $\hat y=\mathbf{1}\{s(x)\ge t\}$.
+$t{=}0{,}5$ es arbitrario bajo desbalance.
+Elegimos $t^\star=\arg\max_t \mathrm{F1}(t)$ en una grilla $\{0{,}05,\ldots,0{,}95\}$ sobre validación.
+
+\subsection{Por qué estos modelos (incluido Isolation Forest)}
+Dummy mayoritario (trampa de accuracy); logística ($P(y{=}1\mid x)=\sigma(w^\top x)$); Random Forest (bagging + subsampleo de features \cite{breiman2001}); HistGradientBoosting; Isolation Forest como detector de novedad ajustado solo en filas normales \cite{liu2008}.
+Sin redes profundas: hay $\sim$20 escalares, no series crudas, y $N$ es modesto.
+En Isolation Forest invertimos \cid{decision\_function} de sklearn para que score alto = más anómalo, y aplicamos la misma búsqueda de umbral por F1.
+
+\section{Dataset}
+\label{sec:data}
+Fuente: DSRH 2026 Selection Challenge Data \cite{dsrh2026}.
+Cada fila es un segmento de un canal.
+Train: 1698; test: 425 sin etiqueta pública.
+Target: \cid{anomaly}$\in\{0,1\}$.
+Nueve canales.
+Features: media, varianza, desvío, curtosis, sesgo, picos (crudos y suavizados), diferencias, gaps y cocientes con duración/longitud.
+
+Conteos en train: 1351 normales, 347 anomalías ($\pi{=}20{,}44\%$).
+Sin faltantes.
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/class_distribution.png}
+\caption{Conteo de clases en entrenamiento.}
+\label{fig:classdist}
+\end{figure}
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/anomaly_rate_by_channel.png}
+\caption{Tasa de anomalías por canal.}
+\label{fig:channel}
+\end{figure}
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/top_correlations.png}
+\caption{Mayores correlaciones absolutas con \cid{anomaly}.}
+\label{fig:corr}
+\end{figure}
+
+\section{Álgebra lineal del espacio de features}
+\label{sec:linalg}
+El énfasis del curso que tratamos como no negociable es que el aprendizaje supervisado aquí es álgebra lineal primero, y código después.
+Seguimos el lenguaje matricial compacto de la revisión CS229 de Kolter \cite{kolter2007}: vectores, productos matriz--vector, productos internos y normas.
+
+\subsection{Un segmento como vector}
+Tras eliminar \cid{id} y expandir \cid{channel} a indicadores one-hot, cada fila etiquetada es un vector de features
+\[
+x\in\mathbb{R}^{d},\qquad
+x=\bigl(x_1,\ldots,x_d\bigr)^\top,
+\]
+donde las coordenadas mezclan estadísticas continuas de radio (medias, conteos de picos, curtosis, \ldots) y dummies binarios de canal.
+El conjunto de entrenamiento es la matriz de diseño $X\in\mathbb{R}^{N\times d}$ cuya fila $i$ es $x^{(i)\top}$, con vector de etiquetas $y\in\{0,1\}^N$ y $N{=}1698$.
+En la notación de \cite{kolter2007}, un score lineal es exactamente el producto matriz--vector
+\[
+Xw\in\mathbb{R}^{N}
+\]
+(o el escalar $w^\top x$ para una fila): cada coordenada de $Xw$ es un producto interno entre $w$ y un segmento.
+
+\subsection{Productos internos, normas y correlación de Pearson}
+El producto interno euclídeo y la norma $\ell_2$
+\[
+\langle u,v\rangle = u^\top v,\qquad
+\|u\|_2=\sqrt{u^\top u}
+\]
+son los mismos objetos de las notas CS229 \cite{kolter2007}.
+Si $\tilde u,\tilde v\in\mathbb{R}^{N}$ son dos columnas de features centradas (media restada sobre las filas de train), la correlación de Pearson de la Figura~\ref{fig:corr} es el coseno del ángulo entre esas columnas:
+\[
+\mathrm{corr}(u,v)
+=
+\frac{\tilde u^\top\tilde v}{\|\tilde u\|_2\,\|\tilde v\|_2}.
+\]
+Así, ``top correlaciones con \cid{anomaly}'' no es una estadística ajena al álgebra lineal: ordena features por alineación de vectores centrados en $\mathbb{R}^{N}$.
+
+\subsection{Estandarización como mapa afín}
+Las columnas numéricas entran al modelo tras un mapa afín ajustado solo en folds de train,
+\[
+z_j=\frac{x_j-\mu_j}{\sigma_j},
+\]
+con $(\mu_j,\sigma_j)$ estimados en train.
+En forma matricial, $Z=(X-\mathbf{1}\mu^\top)\,\mathrm{diag}(\sigma)^{-1}$ sobre el bloque numérico.
+Sin eso, una coordenada de escala cruda grande dominaría $w^\top x$ en la logística aunque aporte poca información de etiqueta.
+Los árboles son invariantes a reescalados monótonos por feature; aun así usamos un preprocesador compartido para que el brazo lineal y el no lineal vean el mismo $z$.
+
+\subsection{Regresión logística: probabilidad desde un producto interno}
+La logística con pesos de clase modela
+\[
+p_w(x)=\sigma(w^\top x),\qquad
+\sigma(t)=\frac{1}{1+e^{-t}},
+\]
+y ajusta $w$ minimizando un riesgo empírico ponderado
+\[
+L(w)=\sum_{i=1}^{N}\alpha_{y^{(i)}}\,\ell\!\bigl(y^{(i)},\sigma(w^\top x^{(i)})\bigr)
++\tfrac{\lambda}{2}\|w\|_2^2,
+\]
+donde $\ell$ es cross-entropy binaria, $\alpha_c\propto N/(C n_c)$ son los pesos de la Sección~\ref{sec:process}, y el término ridge es una penalización $\ell_2$ con la misma norma de arriba.
+El score de decisión es $s(x)=p_w(x)$ (o la probabilidad del bosque); la etiqueta dura sigue siendo un umbral sobre ese escalar.
+
+\subsection{Por qué un score lineal no alcanza aquí}
+Un solo hiperplano $\{x:w^\top x=t\}$ corta $\mathbb{R}^{d}$ una sola vez.
+Los features de picos interactúan (crudos, suavizados, diferencias): las regiones útiles son cajas y uniones de cajas, no un semiespacio.
+Un Random Forest aproxima una función constante a trozos sobre una partición de $\mathbb{R}^{d}$ por cortes axis-aligned; el boosting construye una expansión aditiva de árboles poco profundos.
+Isolation Forest también particiona $\mathbb{R}^{d}$ con cortes aleatorios, pero no usa $y$ al ajustar: solo aprende qué tan fácil se separa un punto de la nube normal.
+Por eso el modelo lineal permanece (baseline de producto interno), Isolation Forest permanece (geometría sin etiquetas) y el que rankea es el bosque supervisado: con etiquetas disponibles, el problema es no lineal en $x$ y label-aware.
+
+\section{Métricas y regla de decisión}
+\label{sec:math}
+Los conteos $(\mathrm{TN},\mathrm{FP},\mathrm{FN},\mathrm{TP})$ definen
+\[
+\mathrm{FPR}=\frac{\mathrm{FP}}{\mathrm{FP}+\mathrm{TN}}=1-\mathrm{especificidad},\qquad
+\mathrm{TPR}=\frac{\mathrm{TP}}{\mathrm{TP}+\mathrm{FN}}=R.
+\]
+ROC traza $(\mathrm{FPR}(t),\mathrm{TPR}(t))$ al variar $t$; ROC-AUC integra esa curva.
+PR-AUC integra precision frente a recall en el mismo barrido.
+La accuracy es
+\[
+\mathrm{Acc}=\frac{\mathrm{TP}+\mathrm{TN}}{N_{\mathrm{holdout}}},
+\]
+y, como muestra la Sección~\ref{sec:process}, queda dominada por la masa de verdaderos negativos cuando $\pi\approx 0{,}2$.
+
+Dado un score $s(x)\in[0,1]$, el detector es el indicador $\hat y(x)=\mathbf{1}\{s(x)\ge t\}$.
+Tratamos la elección de umbral como parte de la definición matemática del clasificador, no como un default de UI:
+\[
+t^\star=\arg\max_{t\in\mathcal{T}}\mathrm{F1}(t),\qquad
+\mathcal{T}=\{0{,}05,0{,}06,\ldots,0{,}95\}.
+\]
+Lectura operativa: recall alto reduce anomalías perdidas; precision alta reduce tickets falsos; F1 equilibra ambos en un punto de trabajo $t^\star$.
+
+\section{Métodos}
+\label{sec:methods}
+
+\subsection{Preprocesamiento}
+Se eliminan \cid{anomaly} e \cid{id}.
+One-hot de \cid{channel}.
+Imputación por mediana y la estandarización de la Sección~\ref{sec:linalg} dentro de un \cid{ColumnTransformer} ajustado solo en folds de train \cite{sklearn2011}.
+
+\subsection{Modelos}
+\begin{enumerate}
+  \item \cid{DummyClassifier(strategy=most_frequent)}: constante $\hat y\equiv 0$; expone $\mathrm{Acc}\approx 1-\pi$.
+  \item \cid{LogisticRegression(class_weight=balanced, max_iter=5000)}: ajusta $w$ para $p_w(x)=\sigma(w^\top x)$ como en la Sección~\ref{sec:linalg}.
+  \item \cid{RandomForestClassifier}: 400 árboles, \cid{balanced_subsample}, \cid{min_samples_leaf=2}; el score $s(x)$ es la fracción de árboles que votan anomalía.
+  \item \cid{HistGradientBoostingClassifier}: \cid{max_depth=6}, \cid{learning_rate=0.05}; expansión aditiva de árboles sobre el mismo $z$.
+  \item \cid{IsolationForest}: 400 árboles, \cid{contamination}${}=\pi$, ajustado solo en filas $y{=}0$; score $=-\mathrm{decision\_function}$ escalado a $[0,1]$.
+\end{enumerate}
+
+\subsection{Protocolo}
+Holdout estratificado 75/25 (\cid{random_state=42}).
+CV estratificada de 5 folds (Isolation Forest: ajuste solo en normales dentro de cada fold de train).
+Grilla de umbral como en la Sección~\ref{sec:process}.
+
+\subsection{Reproducibilidad}
+\begin{verbatim}
+python -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/python src/eda.py
+.venv/bin/python src/train_models.py
+\end{verbatim}
+Métricas congeladas: \cid{data/processed/model\_results\_no\_id.json}, \cid{cv\_results\_no\_id.json}.
+Figuras: \cid{figures/}. Guía oral: \cid{docs/DEFENSE\_QA.md}.
+Código: \cid{src/train\_models.py}.
+
+\section{Resultados}
+\label{sec:results}
+
+\subsection{Holdout}
+La Tabla~\ref{tab:holdout} rankea por F1.
+Matriz del bosque en $t^\star{=}0{,}49$: TN~$=$~336, FP~$=$~2, FN~$=$~10, TP~$=$~77 (Figura~\ref{fig:cm}).
+
+\begin{table}[!ht]
+\centering
+\caption{Métricas holdout tras búsqueda de umbral en validación.}
+\label{tab:holdout}
+\small
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Modelo & Umbral & F1 & Prec. & Rec. & Acc. & PR-AUC & ROC-AUC \\
+\midrule
+Random Forest bal. & 0,49 & 0,9277 & 0,9747 & 0,8851 & 0,9718 & 0,9709 & 0,9886 \\
+HistGradientBoosting & 0,47 & 0,9167 & 0,9506 & 0,8851 & 0,9671 & 0,9705 & 0,9906 \\
+Logística bal. & 0,53 & 0,8786 & 0,8837 & 0,8736 & 0,9506 & 0,9224 & 0,9502 \\
+Isolation Forest (normales) & 0,45 & 0,4732 & 0,3869 & 0,6092 & 0,7224 & 0,4009 & 0,7455 \\
+Dummy mayoritaria & 0,05 & 0,0000 & 0,0000 & 0,0000 & 0,7953 & 0,2047 & 0,5000 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/confusion_matrix_rf.png}
+\caption{Matriz de confusión del Random Forest en holdout.}
+\label{fig:cm}
+\end{figure}
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/roc_curve_rf.png}
+\caption{Curva ROC del Random Forest en holdout.}
+\label{fig:roc}
+\end{figure}
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/pr_curve_rf.png}
+\caption{Curva precision--recall del Random Forest en holdout.}
+\label{fig:pr}
+\end{figure}
+
+\subsection{Validación cruzada}
+La Tabla~\ref{tab:cv} mantiene el orden fuera de un solo split.
+La logística conserva el recall medio más alto; el bosque, el mejor F1 y precision.
+
+\begin{table}[!ht]
+\centering
+\caption{CV estratificada de 5 folds (medias).}
+\label{tab:cv}
+\small
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Modelo & F1 & F1 std & Prec. & Rec. & PR-AUC & ROC-AUC \\
+\midrule
+Random Forest bal. & 0,8930 & 0,0146 & 0,9505 & 0,8443 & 0,9624 & 0,9871 \\
+HistGradientBoosting & 0,8839 & 0,0143 & 0,9275 & 0,8472 & 0,9585 & 0,9838 \\
+Logística bal. & 0,8321 & 0,0182 & 0,7964 & 0,8791 & 0,9224 & 0,9600 \\
+Isolation Forest (normales) & 0,5079 & 0,0298 & 0,4548 & 0,6394 & 0,4422 & 0,7596 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Importancia de variables}
+Top del bosque (sin \cid{id} ni \cid{channel}): \cid{n_peaks}, \cid{diff2_peaks}, \cid{smooth10_n_peaks}, \cid{diff_peaks}, \cid{len}, \cid{kurtosis} (Figura~\ref{fig:imp}).
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/feature_importance_rf.png}
+\caption{Importancias del Random Forest.}
+\label{fig:imp}
+\end{figure}
+
+\section{Discusión}
+\label{sec:discussion}
+El dummy con accuracy~$0{,}795$ y F1~$=$~0 es el centro pedagógico: prueba por qué la métrica precede a la elección de modelo.
+En $t^\star{=}0{,}49$ el bosque deja solo dos falsos positivos y recupera 77~de~87 anomalías.
+Forma de producto: cola corta de revisión, no detección perfecta.
+
+Isolation Forest rinde peor (F1 holdout~$=$~0,4732) con la misma búsqueda de umbral.
+No es un experimento fallido: las etiquetas de DSRH informan, y el bosque supervisado las usa.
+El brazo no supervisado entra en el relato porque ``detección de anomalías'' suele enseñarse como novelty scoring; aquí lo medimos y lo rechazamos para despliegue cuando hay labels.
+
+Sacar \cid{id} fue validez.
+Si un identificador predice la etiqueta, el relato ``aprendimos de estadísticas de señal'' es falso.
+
+Cadena de diseño, en orden: (1)~medir $\pi$ y matar accuracy como primaria; (2)~fijar F1 + apoyo PR/ROC; (3)~sacar \cid{id} tras ver leakage; (4)~baseline lineal $w^\top x$; (5)~ensembles de árboles; (6)~Isolation Forest como foil no supervisado; (7)~tunear $t^\star$ en validación y congelarlo.
+
+\section{Limitaciones}
+\label{sec:limits}
+\begin{enumerate}
+  \item Features preagregadas; sin modelo de waveform.
+  \item Sin búsqueda amplia de hiperparámetros.
+  \item Test público sin etiquetas; scores formales = holdout + CV en train.
+  \item Isolation Forest es débil aquí; limita claims de monitoreo sin labels sobre estas features solas.
+  \item $N$ moderado; folds con media/std, no bootstrap.
+\end{enumerate}
+
+\section{Conclusiones}
+\label{sec:conclusiones}
+Sobre features tabulares DSRH, un Random Forest con pesos y umbral por F1 es el mejor compromiso medido (F1 holdout 0,9277; F1 CV 0,8930).
+El contraste Isolation Forest (F1~$\approx$~0,47) confirma que, con etiquetas, los modelos supervisados no lineales son la elección operativa en este espacio.
+El valor entregado es priorizar segmentos raros bajo desbalance, con cadena explícita de métrica, umbral, higiene de features y supervisado vs novedad.
+
+Extensiones razonables: tuneo sistemático, features de señal cruda si aparecen, errores por canal y calibración de scores para dimensionar la cola.
+
+\appendix
+\section{Otras formulaciones de la pregunta}
+\label{app:q}
+\begin{enumerate}
+  \item \textit{¿Se puede detectar de forma confiable un segmento anómalo de radio a partir de variables estadísticas del segmento, superar un baseline simple y no perder demasiados casos raros?}
+  \item \textit{Using only per-segment statistical features, can a supervised detector beat a majority baseline on radio anomalies while keeping high recall on the rare class?}
+  \item \textit{Under $\pi\approx 0.2$ anomaly prevalence, which supervised model and threshold maximize F1 for radio-segment anomaly flags without relying on row identifiers?}
+\end{enumerate}
+La versión~1 es la pregunta principal en español (con ¿ inicial).
+La~2 enfatiza suficiencia de features y recall.
+La~3 es la más ``de examen'' (prevalencia, F1, veda de identificadores).
+
+\section{Preguntas orales anticipadas}
+\label{app:defense}
+Respuestas cortas alineadas con la Sección~\ref{sec:process} y las Tablas~\ref{tab:holdout}--\ref{tab:cv}.
+Hoja completa: \cid{docs/DEFENSE\_QA.md}.
+\begin{enumerate}
+  \item \textbf{¿Para qué sirve?} Priorizar segmentos raros para revisión humana con $\pi\approx 0{,}2$; no maximizar accuracy.
+  \item \textbf{¿Hubo entrenamiento?} Sí: \cid{src/train\_models.py}, holdout + CV~5, JSON en \cid{data/processed/}.
+  \item \textbf{¿Por qué no una red profunda?} Features $\sim$20 escalares; $N$ modesto; el claim no mejora.
+  \item \textbf{¿Usaron logística?} Sí: $p=\sigma(w^\top x)$, F1 holdout~$=$~0,8786; foil lineal del bosque.
+  \item \textbf{¿Qué es ROC?} TPR vs FPR al mover umbral; ROC-AUC RF~$\approx$~0,99; igual reportamos PR-AUC y rankeamos por F1.
+  \item \textbf{¿Matriz de confusión (RF)?} TN~$336$, FP~$2$, FN~$10$, TP~$77$ en $t^\star{=}0{,}49$: cola corta, pocos misses.
+  \item \textbf{¿Por qué F1?} Dummy Acc~$\approx$~0,80 con recall~$0$; F1 obliga equilibrio precision--recall en anomalías.
+  \item \textbf{¿Por qué sacar \cid{id}?} Leakage de identificador; no es medición física.
+  \item \textbf{¿Por qué tunear $t$?} $t{=}0{,}5$ es arbitrario con desbalance; $t^\star$ maximiza F1 de validación.
+  \item \textbf{¿Por qué Isolation Forest si pierde?} Contraste no supervisado; muestra que aquí importan las labels (IF F1~$\approx$~0,47 vs RF~$0{,}93$).
+\end{enumerate}
+
+\begin{thebibliography}{9}
+\bibitem{dsrh2026}
+Kevin Obote.
+\textit{DSRH 2026 Selection Challenge Data}.
+Kaggle.
+\url{https://www.kaggle.com/datasets/kevinobot3/dsrh-2026-selection-challenge}
+
+\bibitem{kolter2007}
+Z.~Kolter.
+Linear Algebra Review and Reference.
+Notas CS229, Stanford University, 2007.
+\url{https://see.stanford.edu/materials/aimlcs229/cs229-linalg.pdf}
+
+\bibitem{sklearn2011}
+F.~Pedregosa et~al.
+Scikit-learn: Machine Learning in Python.
+\textit{Journal of Machine Learning Research}, 12:2825--2830, 2011.
+
+\bibitem{breiman2001}
+L.~Breiman.
+Random Forests.
+\textit{Machine Learning}, 45(1):5--32, 2001.
+
+\bibitem{liu2008}
+F.~T.~Liu, K.~M.~Ting, and Z.-H.~Zhou.
+Isolation Forest.
+In \textit{ICDM}, pages 413--422, 2008.
+
+\bibitem{saito2015}
+T.~Saito and M.~Rehmsmeier.
+The Precision-Recall Plot Is More Informative than the ROC Plot When Evaluating Binary Classifiers on Imbalanced Datasets.
+\textit{PLOS ONE}, 10(3):e0118432, 2015.
+\end{thebibliography}
+
+\end{document}
