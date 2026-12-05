@@ -1,9 +1,22 @@
 # TP Final — Radio-signal anomaly detection
 
-Machine Learning · Prof. Ing. Marcelo Bozunovsky · Universidad de Palermo
+Machine Learning · Prof. Ing. Marcelo Bozunovsky · Universidad de Palermo  
+Student: Jesús Medina
 
 **Problem:** flag anomalous radio segments so humans review a short queue first.  
 **Dataset:** [DSRH 2026 Selection Challenge Data](https://www.kaggle.com/datasets/kevinobot3/dsrh-2026-selection-challenge)
+
+## Deliverables (for review)
+
+| Deliverable | Path |
+|---|---|
+| Paper PDF (English, main) | [`docs/PAPER_EN.pdf`](docs/PAPER_EN.pdf) / [`docs/latex/paper_en.pdf`](docs/latex/paper_en.pdf) |
+| Paper PDF (Spanish) | [`docs/PAPER_ES.pdf`](docs/PAPER_ES.pdf) / [`docs/latex/paper_es.pdf`](docs/latex/paper_es.pdf) |
+| LaTeX sources | [`docs/latex/paper_en.tex`](docs/latex/paper_en.tex), [`paper_es.tex`](docs/latex/paper_es.tex) |
+| Code (EDA + training) | [`src/eda.py`](src/eda.py), [`src/train_models.py`](src/train_models.py) |
+| Frozen metrics | [`data/processed/`](data/processed/) |
+| Figures | [`figures/`](figures/) |
+| Oral Q&A sheet | [`docs/DEFENSE_QA.md`](docs/DEFENSE_QA.md) |
 
 ## Papers (main = English)
 
